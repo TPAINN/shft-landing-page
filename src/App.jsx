@@ -204,13 +204,14 @@ function FinalPhone({ reduced }) {
   const video = useRef(null);
   useEffect(() => {
     const v = video.current; if (!v || reduced) return undefined;
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) { v.preload = "auto"; v.play().catch(() => {}); }
+    let inView = false;
+    const sync = () => {
+      if (inView && !document.hidden) { v.preload = "auto"; v.play().catch(() => {}); }
       else v.pause();
-    }, { rootMargin: "200px 0px" });
-    const onVis = () => { if (document.hidden) v.pause(); };
-    io.observe(v); document.addEventListener("visibilitychange", onVis);
-    return () => { io.disconnect(); document.removeEventListener("visibilitychange", onVis); };
+    };
+    const io = new IntersectionObserver(([e]) => { inView = e.isIntersecting; sync(); }, { rootMargin: "200px 0px" });
+    io.observe(v); document.addEventListener("visibilitychange", sync);
+    return () => { io.disconnect(); document.removeEventListener("visibilitychange", sync); };
   }, [reduced]);
   return <div className="final-device is-pixel">
     <div className="final-device-screen">
@@ -352,7 +353,7 @@ const DOWNLOAD_LABEL = "Download for Android";
    accessible name comes from aria-label. */
 function DownloadButton({ className = "" }) {
   return (
-    <a className={`download-cta ${className}`} href={APK.href} download aria-label={`Download Shft ${APK.version} for Android, ${APK.size}`}>
+    <a className={`download-cta ${className}`} href={APK.href} download aria-label={`${DOWNLOAD_LABEL}, Shft ${APK.version}, ${APK.size}`}>
       <span className="dl-label" aria-hidden="true">
         {[...DOWNLOAD_LABEL].map((ch, i) => (
           <span className="dl-char" style={{ "--i": i }} key={i}>
@@ -388,6 +389,19 @@ function App() {
     introRef.current?.play();
   };
   const cinematicAnchor = useRef(null);
+
+  // A link such as /#pricing opens at its section. The browser cannot do it: the
+  // sections do not exist yet when it looks, and the pinned scene moves them.
+  const openHash = () => {
+    let target;
+    try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch { return; }
+    if (!target || target.id === "top" || window.scrollY > 50) return;
+    ScrollTrigger.refresh();
+    const extent = target.parentElement.classList.contains("pin-spacer") ? target.parentElement : target;
+    const top = window.scrollY + extent.getBoundingClientRect().top;
+    if (lenisRef.current) lenisRef.current.scrollTo(top, { immediate: true, force: true });
+    else window.scrollTo({ top, behavior: "instant" });
+  };
 
   const rememberReadingPosition = () => {
     const sections = [...root.current.querySelectorAll("section, .site-footer")];
@@ -442,6 +456,7 @@ function App() {
       if (cancelled) return;
       if (!internalArrival) boot?.remove();
       reveal();
+      openHash();
     });
     // One fixed bar for the whole page: the moment the page leaves the hero's
     // first frame it floats on a frosted-glass backing. Content never re-lays out.
@@ -480,6 +495,8 @@ function App() {
     // their spacer's document position, not offsetTop relative to that spacer.
     const settleSections = [...root.current.querySelectorAll("section")];
     const sectionTop = (section) => {
+      // The hero drifts down as it scrolls away, so its box no longer marks where the page starts.
+      if (section.id === "top") return 0;
       const anchor = section.parentElement.classList.contains("pin-spacer") ? section.parentElement : section;
       return Math.max(0, Math.min(window.scrollY + anchor.getBoundingClientRect().top, document.documentElement.scrollHeight - window.innerHeight));
     };
@@ -871,7 +888,8 @@ function App() {
         y: -48, opacity: .85, ease: "none",
         scrollTrigger: { trigger: ".pricing-section", start: "top bottom", end: "top 15%", scrub: .5 },
       });
-      gsap.to(".hero-content", { autoAlpha: 0, y: -24, ease: "none", scrollTrigger: { trigger: ".hero", start: "bottom 60%", end: "bottom 10%", scrub: .8 } });
+      // Opacity only here and on the community title, so headings and links stay in the page for screen readers.
+      gsap.to(".hero-content", { opacity: 0, y: -24, ease: "none", scrollTrigger: { trigger: ".hero", start: "bottom 60%", end: "bottom 10%", scrub: .8 } });
       const communityTracks = gsap.utils.toArray(".community-stream-track");
       communityTracks.forEach((track) => {
         // Unique clips traverse only their measured spare height. The last
@@ -890,7 +908,8 @@ function App() {
       // reading line - dim ink fills to full as the page moves, and empties again on the way back.
       gsap.utils.toArray(".fill-reveal").forEach((paragraph) => {
         SplitText.create(paragraph, {
-          type: "words", wordsClass: "fill-word", autoSplit: true,
+          // The words stay readable text, so no label is needed on the paragraph.
+          type: "words", wordsClass: "fill-word", autoSplit: true, aria: "none",
           onSplit: (self) => gsap.fromTo(self.words, { opacity: .1 }, {
             opacity: 1, ease: "none", stagger: .08,
             scrollTrigger: { trigger: paragraph, start: "top 88%", end: "top 52%", scrub: .6 },
@@ -1003,8 +1022,8 @@ function App() {
         trigger: ".community-scene", start: "top 80%", end: "top 45%", scrub: .3,
       } });
       gsap.fromTo(".community-reveal .reveal-inner",
-        { yPercent: 55, autoAlpha: 0, clipPath: "inset(0% -30% 100% -30%)" },
-        { yPercent: 0, autoAlpha: 1, clipPath: "inset(-60% -30% -60% -30%)", stagger: .45, ease: "power3.out", scrollTrigger: {
+        { yPercent: 55, opacity: 0, clipPath: "inset(0% -30% 100% -30%)" },
+        { yPercent: 0, opacity: 1, clipPath: "inset(-60% -30% -60% -30%)", stagger: .45, ease: "power3.out", scrollTrigger: {
           trigger: ".community-scene", start: "top 72%", end: "top 12%", scrub: .35,
         } },
       );
@@ -1170,9 +1189,14 @@ function App() {
           <p className="section-kicker" data-reveal>Simple pricing</p>
           <h2 id="pricing-title">Train free. OR<br /><em>Add a coach.</em></h2>
           <p className="fill-reveal">The whole training app is free, with no ads and no exercise paywall. Premium reads your week and tells you what to do next.</p>
-          <div className="billing-toggle" role="radiogroup" aria-label="Billing period" data-reveal>
+          <div className="billing-toggle" role="radiogroup" aria-label="Billing period" data-reveal onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            setBilling(billing === "monthly" ? "yearly" : "monthly");
+            event.currentTarget.querySelector('[aria-checked="false"]').focus();
+          }}>
             {["monthly", "yearly"].map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={billing === k} className={billing === k ? "is-on" : ""} onClick={() => setBilling(k)}>
+              <button key={k} type="button" role="radio" aria-checked={billing === k} tabIndex={billing === k ? 0 : -1} className={billing === k ? "is-on" : ""} onClick={() => setBilling(k)}>
                 {k === "monthly" ? "Monthly" : "Yearly"}{k === "yearly" && <span className="billing-save">−33%</span>}
               </button>
             ))}

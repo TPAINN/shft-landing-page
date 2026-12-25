@@ -1,10 +1,11 @@
-const { chromium } = require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const base = process.env.BASE_URL || 'http://127.0.0.1:5174';
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL });
   try {
     for (const mode of ['normal', 'no-video', 'no-effects']) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      await page.goto('http://127.0.0.1:5174/', { waitUntil: 'networkidle' });
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' });
       await page.waitForTimeout(2500);
       const renderer = await page.evaluate(() => {
         const gl = document.createElement('canvas').getContext('webgl');

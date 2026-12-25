@@ -154,7 +154,7 @@ npm run dev -- --host 127.0.0.1 --port 5174
 | `npm run dev` | Start the Vite dev server. |
 | `npm run build` | Production build into `dist/`. |
 | `npm run preview` | Serve the production build locally. |
-| `npm run verify` | Browser regression suite across five viewports: overflow, chapter resume, reduced motion, media playback, legal routes. |
+| `npm run verify` | Browser regression suite across five viewports: overflow, chapter resume, reduced motion, media playback, legal routes. Start `npm run preview -- --port 5174` first; `PLAYWRIGHT_PATH`, `PLAYWRIGHT_CHANNEL` and `BASE_URL` are optional, and `-- --view=mobile` runs one size. |
 
 ## Structure
 

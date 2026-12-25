@@ -1,17 +1,22 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const base = process.env.BASE_URL || 'http://127.0.0.1:5174';
 
 const output = path.join(process.env.TEMP, 'shft-audit');
 const motionOnly = process.argv.includes('--motion-only');
+// --view=desktop,small checks only those sizes, so several runs can share the work.
+const views = process.argv.find(arg => arg.startsWith('--view='))?.slice(7).split(',');
+// Drawing the exercise figure was traced from. It lives in the app repository, so it is optional here.
+const wristDrawing = process.env.SHFT_WRIST_DRAWING;
 fs.mkdirSync(output, { recursive: true });
 const pause = (page, ms = 1000) => page.waitForTimeout(ms);
 const source = fs.readFileSync(path.join(__dirname, '../src/App.jsx'), 'utf8');
 const media = [...source.matchAll(/["'](\/media\/[^"']+\.(?:mp4|png|jpg|jpeg|webp|avif))["']/g)].map(match => match[1]);
 const communityClips = media.filter(file => file.endsWith('-compact.mp4'));
-assert.equal(communityClips.length, 20);
-assert.equal(new Set(communityClips).size, 20, 'no repeated reel source');
+assert.equal(communityClips.length, 22);
+assert.equal(new Set(communityClips).size, 22, 'no repeated reel source');
 for (const file of [...media, ...communityClips.map(file => file.replace('-compact.mp4', '.webp'))]) {
   assert.ok(fs.existsSync(path.join(__dirname, '../public', file)), `real media file: ${file}`);
 }
@@ -36,19 +41,22 @@ async function scene(page, selector, progress = 0) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL });
   try {
-    const reference = await browser.newPage({ viewport: { width: 512, height: 512 } });
-    await reference.setContent('<body style="margin:0;background:#08130e">' + fs.readFileSync('C:/Users/Administrator/Documents/GitHub/Shft/bryllim-assets/wrist-curl/frame-2.svg', 'utf8') + '</body>');
-    await reference.screenshot({ path: path.join(output, 'wrist-reference.png') });
-    await reference.close();
+    if (wristDrawing) {
+      const reference = await browser.newPage({ viewport: { width: 512, height: 512 } });
+      await reference.setContent('<body style="margin:0;background:#08130e">' + fs.readFileSync(wristDrawing, 'utf8') + '</body>');
+      await reference.screenshot({ path: path.join(output, 'wrist-reference.png') });
+      await reference.close();
+    }
     for (const [name, width, height, touch] of [['desktop', 1440, 900, false], ['mobile', 375, 812, true], ['small', 320, 812, true], ['large-mobile', 414, 812, true], ['tablet', 768, 812, true]]) {
       if (motionOnly && name !== 'desktop' && name !== 'mobile') continue;
+      if (views && !views.includes(name)) continue;
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.goto('http://127.0.0.1:5174/', { waitUntil: 'networkidle' });
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' });
       await pause(page, 2500);
       assert.ok((await page.locator('.hero-motion video').evaluate(video => video.currentSrc)).endsWith(width <= 820 ? 'hero-motion-mobile-pingpong.mp4' : 'hero-motion-desktop-pingpong.mp4'), 'adaptive hero source');
       if (name === 'desktop' || name === 'mobile') {
@@ -85,7 +93,9 @@ async function scene(page, selector, progress = 0) {
       }
       assert.equal(await page.locator('.motion-toggle').count(), 0, 'manual motion toggle removed');
       assert.equal(await page.locator('#pricing .pricing-plan').count(), 2, 'two pricing tiers');
-      assert.match(await page.locator('#pricing').textContent(), /\$0[\s\S]*\$2\.99[\s\S]*not available yet/);
+      assert.match(await page.locator('#pricing').textContent(), /\$0[\s\S]*per year[\s\S]*About \$2\.00 a month[\s\S]*Google Play billing arrives with the Play release/);
+      await page.locator('#pricing [role="radio"]', { hasText: 'Monthly' }).evaluate(button => button.click());
+      assert.match(await page.locator('.pricing-plan-premium').textContent(), /per month[\s\S]*Cancel any time/, 'billing switch changes the price shown');
       for (const [selector, progress] of [['.hero', 0], ['.manifesto', .7], ['.training-system', .5], ['.community-scene', .45], ['.pricing-section', .3], ['.final-cta', 0]]) {
         if (motionOnly) continue;
         await scene(page, selector, progress);
@@ -98,7 +108,7 @@ async function scene(page, selector, progress = 0) {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await pause(page);
       assert.equal(await page.locator('video').evaluateAll(videos => videos.filter(v => !v.paused).length), 0, 'paused videos');
-      assert.equal(await page.locator('.chapter-static-screen').count(), 6, 'all product screenshots in static mode');
+      assert.equal(await page.locator('.chapter-static-screen').count(), 7, 'all product screenshots in static mode');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await pause(page, 2000);
       assert.equal(await visibleChapter(), chapterBefore, 'same chapter after resume');
@@ -142,12 +152,12 @@ async function scene(page, selector, progress = 0) {
       console.log(JSON.stringify({ viewport: name, overflow: 0, chapterBefore, chapterAfterResume, osChapterRestore: 'pass', footerRestore: 'pass', hiddenTabPause: 'pass', communityPlayers: playing, restoredCommunityProgress: after, runtimeErrors: errors }));
       if (motionOnly) { await context.close(); continue; }
       for (const route of ['support', 'privacy', 'health-data', 'terms', 'cookies']) {
-        const response = await page.goto(`http://127.0.0.1:5174/${route}/`);
+        const response = await page.goto(`${base}/${route}/`);
         assert.equal(response.status(), 200);
         assert.equal(await page.locator('.legal-shell').count(), 1, 'actual legal document, not SPA fallback');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
       }
-      await page.goto('http://127.0.0.1:5174/privacy/');
+      await page.goto(`${base}/privacy/`);
       if (name === 'desktop' || name === 'mobile') await page.screenshot({ path: path.join(output, `${name}-privacy-final.png`) });
       console.log(`${name}: 5 legal routes HTTP 200, no overflow`);
       await context.close();
